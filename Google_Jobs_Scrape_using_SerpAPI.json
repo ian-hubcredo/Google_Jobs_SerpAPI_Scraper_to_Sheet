@@ -1,0 +1,411 @@
+{
+  "name": "Google Jobs Scrape using SerpAPI",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        0
+      ],
+      "id": "30a32a23-891e-4746-8037-56a4a30fc07a",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "url": "https://serpapi.com/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "engine",
+              "value": "google_jobs"
+            },
+            {
+              "name": "q",
+              "value": "={{ $json.search_title }}"
+            },
+            {
+              "name": "hl",
+              "value": "en"
+            },
+            {
+              "name": "api_key",
+              "value": "<SERPAPI_KEY>"
+            },
+            {
+              "name": "location",
+              "value": "={{ $json.search_location }}"
+            }
+          ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "responseContainsNextURL",
+              "nextURL": "={{$response.body.serpapi_pagination.next}}",
+              "limitPagesFetched": true,
+              "maxRequests": 5,
+              "requestInterval": 1000
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        704,
+        0
+      ],
+      "id": "418f0184-ade7-4e77-8a6b-7621b1fe4ed7",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        512,
+        0
+      ],
+      "id": "d436a51a-68b9-4a9a-a5d2-d87d2ca960c0",
+      "name": "Limit"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "jobs_results",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1104,
+        0
+      ],
+      "id": "81f0b2d4-b8aa-4f92-8933-cad2d562d3c6",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.job_id }}",
+        "options": {
+          "historySize": 10000
+        }
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1296,
+        0
+      ],
+      "id": "8bdb80e8-0e99-4f6b-8ec8-933e2f3545fe",
+      "name": "Remove Duplicates"
+    },
+    {
+      "parameters": {
+        "content": "*We can handle pagination without using a pagination loop. Here you can see SerpAPI Jobs request returned 5 items because i have set a limit to 5 pages*\n\n*From those 5 pages we were able to fetch 38 job listings of Dentist in New York*\n\n",
+        "height": 144,
+        "width": 496,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        512,
+        -192
+      ],
+      "typeVersion": 1,
+      "id": "8a262129-1df6-4cd7-a5bd-2ed5d4c23a32",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "*We can handle handle duplicates across multiple executions by using job_id for deduplication in n8n*\n\n",
+        "height": 144,
+        "width": 496,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1104,
+        -192
+      ],
+      "typeVersion": 1,
+      "id": "5844c44c-f8a2-477b-8528-c9d8a4247f08",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "821e0135-67ab-43f7-906b-3fe31180d58c",
+              "name": "jobs_results",
+              "value": "={{ $json.jobs_results }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        912,
+        0
+      ],
+      "id": "eb4e8d4b-c02f-46b3-828c-a239f4a50dc0",
+      "name": "Set job_results"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\n// This array will hold all the final, individual search items.\nconst allOutputItems = [];\n\n// 'items' is an array of all items from the previous node (all rows from the sheet).\n// We must loop through each row.\nfor (const item of items) {\n  const settings = item.json;\n\n  // --- 1. Get the settings from the current row ---\n  \n  // CRITICAL: Your input example is missing 'serp_api_key'.\n  // Please add a 'serp_api_key' column to your Google Sheet.\n  // This code assumes 'settings.serp_api_key' will exist.\n  // Handle the new field names.\n  const jobTitles = settings.job_titles.split(',').map(s => s.trim());\n  const locations = settings.locations.split(',').map(s => s.trim());\n  \n  // Handle the field 'date_window_days ' (with a space)\n  // We use bracket notation to safely access this key.\n  const dateWindowNum = parseInt(settings['date_window_days ']);\n\n  // Format exclude_keywords\n  const excludeString = settings.exclude_keywords\n    .split(',')\n    .map(s => `\"${s.trim()}\"`)\n    .join(' OR ');\n\n  // --- 2. Create the \"Fan-Out\" for THIS row ---\n  \n  // Loop through each job title from this row\n  for (const title of jobTitles) {\n    // For each job title, loop through each location from this row\n    for (const location of locations) {\n      \n      // Create a new JSON object for this specific search\n      const newSearchItem = {\n        // Pass along all original data from the row\n        // This is useful so we have 'email_recipients' and 'max_jobs'\n        ...settings, \n        \n        // Add our new, specific fields for this search\n        search_title: title,\n        search_location: location,\n        \n        // Add our new, formatted fields that the API will need\n        exclude_keywords_string: excludeString,\n        date_window_num: dateWindowNum\n      };\n      \n      // Add this new item to our main output array\n      // n8n expects each item to be in this { json: ... } format\n      allOutputItems.push({ json: newSearchItem });\n    }\n  }\n}\n\n// Return the full array of all new items from all rows.\n// With your example (8 titles * 2 locations), this will return 16 items.\nreturn allOutputItems;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ],
+      "id": "eb4899ae-2316-45b4-be04-0fb925fb895b",
+      "name": "Create Search Combinations for SerpAPI Job Search Request"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1cTrFCvpyNGruq917VQ9MumrHc18gww59H4Ym7IwRJLU",
+          "mode": "list",
+          "cachedResultName": "Job Scraping Pipeline Dentals ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/<REDACTED_SHEET_ID>/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 918342114,
+          "mode": "list",
+          "cachedResultName": "Raw",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/<REDACTED_SHEET_ID>/edit#gid=918342114"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "job_title": "={{ $json.title }}",
+            "company_name": "={{ $json.company_name }}",
+            "location": "={{ $json.location }}",
+            "description": "={{ $json.description }}",
+            "job_id": "={{ $json.job_id }}",
+            "primary_apply_link": "={{ $json.apply_options[0].link }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "job_title",
+              "displayName": "job_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_name",
+              "displayName": "company_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "location",
+              "displayName": "location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "job_id",
+              "displayName": "job_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "primary_apply_link",
+              "displayName": "primary_apply_link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1520,
+        0
+      ],
+      "id": "498569c5-3273-4d91-8a39-52df514e7c99",
+      "name": "Append Jobs in Raw Sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1cTrFCvpyNGruq917VQ9MumrHc18gww59H4Ym7IwRJLU",
+          "mode": "list",
+          "cachedResultName": "Job Scraping Pipeline Dentals ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/<REDACTED_SHEET_ID>/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Config",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/<REDACTED_SHEET_ID>/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        112,
+        0
+      ],
+      "id": "e7f274e5-0b12-4272-89b5-e855b9c92ca3",
+      "name": "Fetch Config from Config Sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Fetch Config from Config Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Set job_results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Append Jobs in Raw Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set job_results": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Search Combinations for SerpAPI Job Search Request": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Config from Config Sheet": {
+      "main": [
+        [
+          {
+            "node": "Create Search Combinations for SerpAPI Job Search Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
